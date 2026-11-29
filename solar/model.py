@@ -22,7 +22,7 @@ from sklearn.model_selection import train_test_split
 from . import data
 
 MODEL_DIR = Path(__file__).resolve().parent.parent / "models"
-MODEL_VERSION = 1          # bump to force every saved model to retrain
+MODEL_VERSION = 2         # bump to force every saved model to retrain
 RETRAIN_AFTER_DAYS = 30    # saved models older than this are retrained with the newest data
 
 FEATURES = data.WEATHER_COLS + ["forecast_sun", "forecast_clearness", "season_sin", "season_cos"]
@@ -92,9 +92,14 @@ def train_city(lat, lon, timezone, progress=lambda msg: None):
     progress("Downloading NASA POWER history (2015 to today)...")
     nasa = data.get_nasa_history(lat, lon)
     progress("Downloading Open-Meteo archived forecasts...")
-    archive = data.get_archive_forecasts(lat, lon, timezone)
+    archive = data.get_archive_forecasts(lat, lon, timezone, progress)
     progress("Downloading Open-Meteo true 1-day-ahead forecasts...")
-    dayahead = data.get_dayahead_forecasts(lat, lon, timezone)
+    try:
+        dayahead = data.get_dayahead_forecasts(lat, lon, timezone, progress)
+    except Exception as err:   # server busy: fall back to testing with the archived forecasts (Step 7a)
+        progress(f"Couldn't get the 1-day-ahead forecasts ({type(err).__name__}); "
+                 "testing with archived forecasts instead.")
+        dayahead = None
 
     progress("Training and testing the model...")
     clear_sky = clear_sky_by_day_of_year(nasa)
@@ -120,20 +125,27 @@ def train_city(lat, lon, timezone, progress=lambda msg: None):
 
     # Train on all training years, then test ONCE (Step 7b: honest, true 1-day-ahead forecasts)
     forest = new_forest(best_leaf).fit(train_fc[FEATURES], train_fc["clearness_target"])
-    honest = test_fc.drop(columns="forecast_sun").merge(dayahead, on="date")
+    honest = test_fc.drop(columns="forecast_sun").merge(dayahead, on="date") if dayahead is not None else []
+    check_type = "dayahead"
     if len(honest) < 60:
-        raise ValueError("Not enough true 1-day-ahead forecasts for this location to test the model.")
+        # Fallback: archived forecasts (made a few hours ahead, so the score looks a little too good)
+        honest = test_fc.rename(columns={"forecast_sun": "dayahead_sun"})
+        check_type = "archive"
     honest = add_forecast_inputs(honest, "dayahead_sun", clear_sky)
 
     real = honest["target"]
     honest_pred = predict_sun(forest, honest)
+    forest_name = ("Random forest + 1-day-ahead forecast" if check_type == "dayahead"
+                   else "Random forest + archived forecast")
+    alone_name = "Open-Meteo forecast alone (no ML)"
     mae = {
         "Baseline (tomorrow = today)": mean_absolute_error(real, honest["ALLSKY_SFC_SW_DWN"]),
-        "Open-Meteo forecast alone (no ML)": mean_absolute_error(real, honest["dayahead_sun"]),
-        "Random forest + 1-day-ahead forecast": mean_absolute_error(real, honest_pred),
+        alone_name: mean_absolute_error(real, honest["dayahead_sun"]),
+        forest_name: mean_absolute_error(real, honest_pred),
     }
-    method = "forest" if mae["Random forest + 1-day-ahead forecast"] <= mae["Open-Meteo forecast alone (no ML)"] else "forecast"
-    used_mae = mae["Random forest + 1-day-ahead forecast"] if method == "forest" else mae["Open-Meteo forecast alone (no ML)"]
+    method = "forest" if mae[forest_name] <= mae[alone_name] else "forecast"
+    used_name = forest_name if method == "forest" else alone_name
+    used_mae = mae[used_name]
 
     # Final model for the app: same settings, retrained on ALL days so it knows the latest weather
     all_fc = add_forecast_inputs(df.merge(archive, on="date"), "forecast_sun", clear_sky)
@@ -156,6 +168,8 @@ def train_city(lat, lon, timezone, progress=lambda msg: None):
         "method": method,                       # "forest" or "forecast" (whichever was better here)
         "mae": mae,                             # honest-check errors in peak sun hours
         "used_mae": used_mae,
+        "used_name": used_name,
+        "check_type": check_type,               # "dayahead" (honest) or "archive" (fallback)
         "test_days": len(honest),
         "test_start": honest["date"].min().date().isoformat(),
         "test_end": honest["date"].max().date().isoformat(),
@@ -173,7 +187,8 @@ def get_model(lat, lon, timezone, progress=lambda msg: None):
         try:
             saved = joblib.load(path)
             age = (date.today() - date.fromisoformat(saved["trained_on"])).days
-            if saved.get("version") == MODEL_VERSION and age < RETRAIN_AFTER_DAYS:
+            max_age = RETRAIN_AFTER_DAYS if saved.get("check_type") == "dayahead" else 1   # retry fallbacks daily
+            if saved.get("version") == MODEL_VERSION and age < max_age:
                 return saved
         except Exception:
             pass   # unreadable file: just retrain

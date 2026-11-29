@@ -158,13 +158,18 @@ table = pd.DataFrame({
 table[f"Avg error (kWh/day, your {kw:.1f} kW)"] = energy.sun_to_kwh(table["Avg error (peak sun hours)"], kw)
 table["vs baseline"] = ((table["Avg error (peak sun hours)"] - base) / base * 100).map(lambda v: f"{v:+.0f}%")
 
-used = "Random forest + 1-day-ahead forecast" if result["method"] == "forest" else "Open-Meteo forecast alone (no ML)"
+used = result["used_name"]
 better = (base - result["used_mae"]) / base
+honest = result["check_type"] == "dayahead"
 st.markdown(
     f"Tested on **{result['test_days']} days** ({result['test_start']} to {result['test_end']}) that the model "
-    f"never trained on, using forecasts really made a day ahead. Here, the app uses **{used}**, "
-    f"which is **{better:.0%} better** than guessing tomorrow = today."
+    f"never trained on, using {'forecasts really made a day ahead' if honest else 'archived forecasts'}. "
+    f"Here, the app uses **{used}**, which is **{better:.0%} better** than guessing tomorrow = today."
 )
+if not honest:
+    st.caption("⚠️ Open-Meteo's 1-day-ahead forecasts couldn't be downloaded just now, so this check uses archived "
+               "forecasts, which were made only a few hours ahead and make the model look a bit better than it is. "
+               "The app tries again tomorrow.")
 if result["method"] == "forecast":
     st.caption("In this city the random forest didn't beat Open-Meteo's forecast on its own, so the app uses the forecast directly.")
 st.dataframe(table.round(3), hide_index=True, width="stretch")

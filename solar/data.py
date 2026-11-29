@@ -49,8 +49,8 @@ def _cached(name, lat, lon, download):
     return df
 
 
-def _get_json(url, params, timeout=60, tries=4):
-    """GET with retries: waits 3, 6, 12 s between tries (busy servers and rate limits are usually brief)."""
+def _get_json(url, params, timeout=30, tries=3):
+    """GET with retries: waits 3, then 6 s between tries (busy servers and rate limits are usually brief)."""
     for attempt in range(tries):
         try:
             reply = requests.get(url, params=params, timeout=timeout)
@@ -66,13 +66,15 @@ def _get_json(url, params, timeout=60, tries=4):
             time.sleep(3 * 2 ** attempt)
 
 
-def _download_by_year(url, start, section, params):
+def _download_by_year(url, start, section, params, progress=None):
     """Download start..yesterday one calendar year per request (big single requests can time out)."""
     end = date.today() - timedelta(days=1)
     parts = []
     for year in range(start.year, end.year + 1):
         chunk_start = max(start, date(year, 1, 1))
         chunk_end = min(end, date(year, 12, 31))
+        if progress:
+            progress(f"  {year}...")
         reply = _get_json(url, {**params, "start_date": f"{chunk_start}", "end_date": f"{chunk_end}"})
         parts.append(pd.DataFrame(reply[section]))
     return pd.concat(parts, ignore_index=True)
@@ -106,7 +108,7 @@ def get_nasa_history(lat, lon):
     return _cached("nasa", lat, lon, download)
 
 
-def get_archive_forecasts(lat, lon, timezone):
+def get_archive_forecasts(lat, lon, timezone, progress=None):
     """Step 7a: Open-Meteo's archived forecast for every day from 2018, in peak sun hours.
 
     Each forecast is for tomorrow, so it is put on TODAY's row (date minus 1 day).
@@ -116,7 +118,7 @@ def get_archive_forecasts(lat, lon, timezone):
             "latitude": lat, "longitude": lon,
             "daily": "shortwave_radiation_sum",
             "timezone": timezone,
-        })
+        }, progress)
         fc["forecast_sun"] = fc["shortwave_radiation_sum"] / 3.6   # MJ/m2 -> peak sun hours
         fc["date"] = pd.to_datetime(fc["time"]) - pd.Timedelta(days=1)
         return fc[["date", "forecast_sun"]].dropna()
@@ -124,7 +126,7 @@ def get_archive_forecasts(lat, lon, timezone):
     return _cached("archive", lat, lon, download)
 
 
-def get_dayahead_forecasts(lat, lon, timezone):
+def get_dayahead_forecasts(lat, lon, timezone, progress=None):
     """Step 7b: forecasts really made 1 day ahead, added up from hourly data, in peak sun hours.
 
     Also put on TODAY's row (date minus 1 day), like Step 7a.
@@ -134,7 +136,7 @@ def get_dayahead_forecasts(lat, lon, timezone):
             "latitude": lat, "longitude": lon,
             "hourly": "shortwave_radiation_previous_day1",
             "timezone": timezone,
-        }).dropna()
+        }, progress).dropna()
         hourly["date"] = pd.to_datetime(hourly["time"]).dt.normalize()
         daily = hourly.groupby("date")["shortwave_radiation_previous_day1"].agg(["sum", "count"])
         daily = daily[daily["count"] == 24]               # only days with all 24 hours
