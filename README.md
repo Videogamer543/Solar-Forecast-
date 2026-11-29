@@ -53,7 +53,8 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-No API keys needed.
+No API keys needed. If your terminal says `streamlit` is not recognized (common on Windows),
+run it through Python instead: `python -m streamlit run app.py` (or `py -m streamlit run app.py`).
 
 ## Project layout
 
