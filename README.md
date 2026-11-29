@@ -1,5 +1,8 @@
 # ☀️ Solar Energy Forecast: any city
 
+Initially made for the Veritas AI Hackathon, I upgraded it after the fact to be a full working app that works
+for any city the user enters.
+
 Type in a city, enter your solar panels, and get **tomorrow's solar output in kWh**, a likely range,
 a YES/NO on whether solar will cover your daily use, the best hours to run big chores, a 7-day outlook
 and an estimate of the savings.
