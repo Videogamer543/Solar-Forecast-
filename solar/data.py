@@ -153,13 +153,18 @@ def get_live_forecast(lat, lon, timezone, days=7):
 
     Returns (daily table, hourly table). Row 0 of daily is TODAY, row 1 is TOMORROW.
     """
-    data = _get_json(LIVE_URL, {
+    params = {
         "latitude": lat, "longitude": lon,
         "daily": "shortwave_radiation_sum,temperature_2m_mean,cloud_cover_mean,relative_humidity_2m_mean",
         "hourly": "shortwave_radiation",
         "forecast_days": days + 1,
         "timezone": timezone,
-    }, timeout=30)
+    }
+    try:
+        data = _get_json(LIVE_URL, params, timeout=20, tries=2)
+    except requests.RequestException:
+        # Backup: the historical-forecast server also serves the live forecast (the notebook's Step 7d link)
+        data = _get_json(ARCHIVE_URL, params, timeout=30)
 
     daily = pd.DataFrame(data["daily"])
     daily["date"] = pd.to_datetime(daily["time"])

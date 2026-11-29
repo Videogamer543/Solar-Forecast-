@@ -2,6 +2,8 @@
 
 Run with:  streamlit run app.py
 """
+from datetime import date
+
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -23,9 +25,22 @@ def live_forecast(lat, lon, timezone):
     return data.get_live_forecast(lat, lon, timezone)
 
 
-@st.cache_resource(show_spinner=False, max_entries=20)
-def load_model(key, lat, lon, timezone, _progress):
-    return model.get_model(lat, lon, timezone, _progress)
+@st.cache_resource(show_spinner=False)
+def model_store():
+    """Trained models kept in memory and shared by all visitors (also saved to disk by model.get_model)."""
+    return {}
+
+
+def load_model(lat, lon, timezone, progress):
+    # Not wrapped in st.cache_*: it writes progress messages to the page, which cached functions can't replay
+    store, key, today = model_store(), data.location_key(lat, lon), date.today()
+    if key in store and store[key][0] == today:   # re-check the saved model at most once a day
+        return store[key][1]
+    saved = model.get_model(lat, lon, timezone, progress)   # loads from disk, or trains
+    if len(store) >= 20:
+        store.pop(next(iter(store)))
+    store[key] = (today, saved)
+    return saved
 
 
 # ---------- sidebar: city + system ----------
@@ -67,7 +82,7 @@ st.caption(f"Next-day solar output for **{geocode.label(place)}** "
 
 status = st.status(f"Loading the model for {place['name']}...", expanded=False)
 try:
-    result = load_model(data.location_key(lat, lon), lat, lon, tz, lambda msg: status.write(msg))
+    result = load_model(lat, lon, tz, lambda msg: status.write(msg))
     live_daily, live_hourly = live_forecast(lat, lon, tz)
 except Exception as err:
     status.update(label="Something went wrong", state="error", expanded=True)
