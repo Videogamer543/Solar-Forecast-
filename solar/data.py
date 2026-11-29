@@ -8,6 +8,7 @@
 
 Downloads 1-3 are saved to disk so a city is only fetched once per day.
 """
+import time
 from datetime import date, timedelta
 from pathlib import Path
 from io import StringIO
@@ -48,6 +49,35 @@ def _cached(name, lat, lon, download):
     return df
 
 
+def _get_json(url, params, timeout=60, tries=4):
+    """GET with retries: waits 3, 6, 12 s between tries (busy servers and rate limits are usually brief)."""
+    for attempt in range(tries):
+        try:
+            reply = requests.get(url, params=params, timeout=timeout)
+            if reply.status_code == 429 or reply.status_code >= 500:
+                raise requests.HTTPError(f"{reply.status_code} from {url}", response=reply)
+            reply.raise_for_status()
+            return reply.json()
+        except (requests.Timeout, requests.ConnectionError, requests.HTTPError) as err:
+            if attempt == tries - 1 or (isinstance(err, requests.HTTPError) and err.response is not None
+                                        and 400 <= err.response.status_code < 500
+                                        and err.response.status_code != 429):
+                raise
+            time.sleep(3 * 2 ** attempt)
+
+
+def _download_by_year(url, start, section, params):
+    """Download start..yesterday one calendar year per request (big single requests can time out)."""
+    end = date.today() - timedelta(days=1)
+    parts = []
+    for year in range(start.year, end.year + 1):
+        chunk_start = max(start, date(year, 1, 1))
+        chunk_end = min(end, date(year, 12, 31))
+        reply = _get_json(url, {**params, "start_date": f"{chunk_start}", "end_date": f"{chunk_end}"})
+        parts.append(pd.DataFrame(reply[section]))
+    return pd.concat(parts, ignore_index=True)
+
+
 def get_nasa_history(lat, lon):
     """Step 1: NASA POWER daily data from 2015 to today, one row per day."""
     def download():
@@ -82,15 +112,11 @@ def get_archive_forecasts(lat, lon, timezone):
     Each forecast is for tomorrow, so it is put on TODAY's row (date minus 1 day).
     """
     def download():
-        reply = requests.get(ARCHIVE_URL, params={
+        fc = _download_by_year(ARCHIVE_URL, ARCHIVE_START, "daily", {
             "latitude": lat, "longitude": lon,
-            "start_date": f"{ARCHIVE_START}",
-            "end_date": f"{date.today() - timedelta(days=1)}",
             "daily": "shortwave_radiation_sum",
             "timezone": timezone,
-        }, timeout=120)
-        reply.raise_for_status()
-        fc = pd.DataFrame(reply.json()["daily"])
+        })
         fc["forecast_sun"] = fc["shortwave_radiation_sum"] / 3.6   # MJ/m2 -> peak sun hours
         fc["date"] = pd.to_datetime(fc["time"]) - pd.Timedelta(days=1)
         return fc[["date", "forecast_sun"]].dropna()
@@ -104,15 +130,11 @@ def get_dayahead_forecasts(lat, lon, timezone):
     Also put on TODAY's row (date minus 1 day), like Step 7a.
     """
     def download():
-        reply = requests.get(PREVIOUS_RUNS_URL, params={
+        hourly = _download_by_year(PREVIOUS_RUNS_URL, DAYAHEAD_START, "hourly", {
             "latitude": lat, "longitude": lon,
-            "start_date": f"{DAYAHEAD_START}",
-            "end_date": f"{date.today() - timedelta(days=1)}",
             "hourly": "shortwave_radiation_previous_day1",
             "timezone": timezone,
-        }, timeout=180)
-        reply.raise_for_status()
-        hourly = pd.DataFrame(reply.json()["hourly"]).dropna()
+        }).dropna()
         hourly["date"] = pd.to_datetime(hourly["time"]).dt.normalize()
         daily = hourly.groupby("date")["shortwave_radiation_previous_day1"].agg(["sum", "count"])
         daily = daily[daily["count"] == 24]               # only days with all 24 hours
@@ -129,15 +151,13 @@ def get_live_forecast(lat, lon, timezone, days=7):
 
     Returns (daily table, hourly table). Row 0 of daily is TODAY, row 1 is TOMORROW.
     """
-    reply = requests.get(LIVE_URL, params={
+    data = _get_json(LIVE_URL, {
         "latitude": lat, "longitude": lon,
         "daily": "shortwave_radiation_sum,temperature_2m_mean,cloud_cover_mean,relative_humidity_2m_mean",
         "hourly": "shortwave_radiation",
         "forecast_days": days + 1,
         "timezone": timezone,
     }, timeout=30)
-    reply.raise_for_status()
-    data = reply.json()
 
     daily = pd.DataFrame(data["daily"])
     daily["date"] = pd.to_datetime(daily["time"])
