@@ -1,0 +1,66 @@
+/* Colors: panel blue #24418F, panel gap #101C42, aluminium #B9C3D1, sun #FFC22E, ink #15203B, quiet ink #566079 */
+
+.stMainBlockContainer { max-width: 62rem; padding-top: 3.5rem; }
+
+.sf-brand { font-weight: 600; color: #24418F; margin: 0 0 .5rem; }
+
+.sf-answer {
+  font-family: "Barlow Semi Condensed", "Barlow", sans-serif;
+  font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 600; line-height: 1.12;
+  letter-spacing: -0.01em; color: #15203B; max-width: 32ch; padding: 0; margin: 0 0 .75rem; text-wrap: balance;
+}
+.sf-detail { font-size: 1.125rem; line-height: 1.5; color: #566079; max-width: 62ch; margin: 0 0 .5rem; }
+
+/* The solar panel: one column per daylight hour, filled in proportion to its kWh */
+.sf-panel { margin: .5rem 0 0; }
+.sf-frame { border: 7px solid #B9C3D1; border-radius: 4px; background: #101C42; padding: 3px; }
+.sf-cells { display: grid; grid-template-columns: repeat(var(--n), 1fr); height: clamp(190px, 30vw, 290px); }
+.sf-cell { position: relative; background: #24418F; overflow: hidden; }
+.sf-fill {
+  position: absolute; inset: auto 0 0 0; height: var(--h); background: #C9993A;
+  transform-origin: bottom; animation: sf-light .5s ease-out both; animation-delay: calc(var(--i) * 45ms);
+}
+.sf-best .sf-fill { background: #FFC22E; }
+/* Gaps and clipped corners between cells, drawn over the fill */
+.sf-cell::after {
+  content: ""; position: absolute; inset: 0; background-size: 100% 20%;
+  background-image:
+    linear-gradient(45deg, #101C42 5px, transparent 5.6px), linear-gradient(-45deg, #101C42 5px, transparent 5.6px),
+    linear-gradient(135deg, #101C42 5px, transparent 5.6px), linear-gradient(-135deg, #101C42 5px, transparent 5.6px),
+    linear-gradient(#101C42 1px, transparent 1px, transparent calc(100% - 1px), #101C42 calc(100% - 1px)),
+    linear-gradient(90deg, #101C42 1px, transparent 1px, transparent calc(100% - 1px), #101C42 calc(100% - 1px));
+}
+.sf-value {
+  position: absolute; z-index: 1; inset: auto 0 calc(var(--h) + 4px) 0; text-align: center;
+  color: #fff; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.sf-hours { display: grid; grid-template-columns: repeat(var(--n), 1fr); padding: .4rem 10px 0; }
+.sf-hour { text-align: center; font-size: .875rem; line-height: 1.15; color: #566079; font-variant-numeric: tabular-nums; }
+.sf-hour span { display: block; font-size: .75rem; }
+.sf-hour.sf-best { color: #15203B; font-weight: 700; }
+.sf-window {
+  border-top: 4px solid #FFC22E; margin-top: .4rem; padding-top: .3rem;
+  text-align: center; font-weight: 600; color: #15203B; line-height: 1.25;
+}
+.sf-scale { color: #566079; font-size: .875rem; margin: .5rem 0 0; }
+@keyframes sf-light { from { transform: scaleY(0); } }
+
+dl.sf-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; margin: 1.25rem 0 0; padding: 0 !important; }
+div[data-testid="stCaptionContainer"] { color: #566079; opacity: 1 !important; }
+
+.sf-facts dt { color: #566079; }
+.sf-facts dd { margin: 0; }
+.sf-facts strong {
+  display: block; font-family: "Barlow Semi Condensed", "Barlow", sans-serif;
+  font-size: 1.625rem; font-weight: 600; line-height: 1.3; color: #15203B; white-space: nowrap;
+}
+.sf-facts small { font-size: .9375rem; color: #566079; line-height: 1.4; display: block; }
+
+@media (max-width: 640px) {
+  .stMainBlockContainer { padding-top: 4.25rem; }
+  dl.sf-facts { grid-template-columns: 1fr; gap: 1rem; }
+  .sf-value, .sf-hour { font-size: .75rem; }
+  .sf-hour span { font-size: .6875rem; }
+  .sf-hours { padding-inline: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .sf-fill { animation: none; } }

@@ -1,0 +1,21 @@
+[theme]
+base = "light"
+primaryColor = "#24418F"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EDF1F7"
+textColor = "#15203B"
+linkColor = "#24418F"
+borderColor = "#CBD3DF"
+showWidgetBorder = true
+baseRadius = "4px"
+font = "Barlow:https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap"
+headingFont = "'Barlow Semi Condensed':https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap"
+headingFontSizes = ["2.5rem", "1.625rem", "1.25rem"]
+headingFontWeights = [600, 600, 600]
+
+[theme.sidebar]
+backgroundColor = "#EDF1F7"
+secondaryBackgroundColor = "#FFFFFF"
+
+[client]
+toolbarMode = "minimal"

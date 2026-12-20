@@ -87,10 +87,12 @@ The key file is a password: never commit it or share it. To run the form locally
 
 ```
 app.py            Streamlit app (inputs, charts, results)
+assets/style.css  page styles (theme colors and fonts are in .streamlit/config.toml)
 solar/geocode.py  city name -> latitude, longitude, timezone
 solar/data.py     NASA POWER + Open-Meteo downloads (saved to cache/)
 solar/model.py    training, honest check, saved models (models/)
 solar/energy.py   kWh, likely range, savings, best hours
+solar/ui.py       the solar panel chart and other custom page pieces
 solar/feedback.py saves feedback to a Google Sheet
 ```
 
