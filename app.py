@@ -8,7 +8,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from solar import data, energy, geocode, model
+from solar import data, energy, feedback, geocode, model
 
 st.set_page_config(page_title="Solar Energy Forecast", page_icon="☀️", layout="wide")
 
@@ -43,6 +43,11 @@ def load_model(lat, lon, timezone, progress):
     return saved
 
 
+@st.cache_resource(show_spinner=False, ttl=3600)
+def feedback_sheet():
+    return feedback.open_sheet(st.secrets)
+
+
 # ---------- sidebar: city + system ----------
 
 with st.sidebar:
@@ -67,6 +72,8 @@ with st.sidebar:
                                     help="What the utility pays for solar you send to the grid. "
                                          "About $0.05 on California Net Billing (NEM 3); about your full rate on NEM 2.")
 
+    sidebar_click = st.button("☀️ Forecast my solar", type="primary", width="stretch", key="go_sidebar")
+
 lat, lon, tz = place["latitude"], place["longitude"], place["timezone"]
 kw = energy.system_kw(panels, watts)
 
@@ -76,6 +83,28 @@ kw = energy.system_kw(panels, watts)
 st.title("☀️ Solar Energy Forecast")
 st.caption(f"Next-day solar output for **{geocode.label(place)}** "
            f"({lat:.3f}, {lon:.3f}) · {panels} × {watts} W = **{kw:.1f} kW** system")
+
+
+# ---------- wait for the button ----------
+# Nothing is downloaded or trained until it's pressed. The pressed city is remembered, so changing
+# panels or rates updates the numbers right away, while picking a new city needs a new press.
+
+if sidebar_click:
+    st.session_state["forecast_city"] = (lat, lon)
+
+if st.session_state.get("forecast_city") != (lat, lon):
+    st.markdown(
+        "See how much electricity your solar panels should make **tomorrow**, the best hours to run big chores, "
+        "a 7-day outlook, and how accurate the forecast is where you live."
+    )
+    st.markdown("Pick your city and solar system in the sidebar (tap **»** at the top left if it's hidden), "
+                "then press the button.")
+    # Also here because the sidebar starts closed on phones
+    if st.button(f"☀️ Forecast my solar in {place['name']}", type="primary", key="go_main"):
+        st.session_state["forecast_city"] = (lat, lon)
+        st.rerun()
+    st.caption("The first forecast for a new city takes 1–2 minutes while the model trains. After that it's quick.")
+    st.stop()
 
 
 # ---------- model (train on first visit, then saved) ----------
@@ -216,3 +245,45 @@ with st.expander("How it works"):
 The model is saved for this area and retrained every {model.RETRAIN_AFTER_DAYS} days.
 *This is a prediction, not a guarantee. Panel angle, direction, shade and age aren't included.*
 """)
+
+
+# ---------- feedback ----------
+
+st.divider()
+st.subheader("💬 Feedback")
+if st.session_state.get("feedback_sent"):
+    st.success("Thanks! Your feedback was sent.")
+elif not feedback.is_configured(st.secrets):
+    st.caption("Feedback isn't set up yet.")
+else:
+    with st.form("feedback"):
+        st.markdown("Was this forecast useful?")
+        thumbs = st.feedback("thumbs")
+        has_solar = st.radio("Do you have solar panels?", ["Yes", "No", "Planning to"], index=None, horizontal=True)
+        past = st.radio("If you've used this before, how close was a past forecast?",
+                        ["Way off", "A bit off", "Close", "Spot on"], index=None, horizontal=True)
+        comment = st.text_area("What would make this more useful? (optional)", max_chars=feedback.MAX_COMMENT)
+        st.caption("Sent with your answers: the city, system size and forecast shown above. "
+                   "Please don't include names or contact details.")
+        submitted = st.form_submit_button("Send feedback")
+    if submitted:
+        if thumbs is None and has_solar is None and past is None and not comment.strip():
+            st.warning("Answer at least one question first.")
+        else:
+            try:
+                feedback.save(feedback_sheet(), {
+                    "useful": {1: "Yes", 0: "No"}.get(thumbs),
+                    "has_solar": has_solar,
+                    "past_forecast": past,
+                    "comment": comment,
+                    "city": geocode.label(place),
+                    "system_kw": round(kw, 2),
+                    "forecast_for": f"{tomorrow['date']:%Y-%m-%d}",
+                    "forecast_kwh": round(kwh, 1),
+                })
+            except Exception as err:
+                print(f"Feedback not saved: {type(err).__name__}: {err}")   # shows in Streamlit's logs
+                st.error("Sorry, your feedback couldn't be sent. Please try again in a minute.")
+            else:
+                st.session_state["feedback_sent"] = True
+                st.rerun()

@@ -61,6 +61,28 @@ streamlit run app.py
 No API keys needed. If your terminal says `streamlit` is not recognized (common on Windows),
 run it through Python instead: `python -m streamlit run app.py` (or `py -m streamlit run app.py`).
 
+## Feedback setup
+
+The feedback form saves to a Google Sheet. Until this is set up, the app just says "Feedback isn't set up yet".
+
+1. Make a blank Google Sheet. Keep its sharing **Restricted**.
+2. In the [Google Cloud console](https://console.cloud.google.com), create a project, then enable the **Google Sheets API**.
+3. Go to **IAM & Admin → Service Accounts** and create a service account (it needs no roles).
+   Open it, then **Keys → Add key → Create new key → JSON**. A key file downloads.
+4. Share the Sheet with the service account's email (`...@...iam.gserviceaccount.com`) as **Editor**.
+5. On share.streamlit.io, open the app's **Settings → Secrets**, and paste this with your own Sheet link and the
+   whole contents of the key file:
+
+```toml
+feedback_sheet_url = "https://docs.google.com/spreadsheets/d/..."
+gcp_service_account = '''
+{ ...everything in the JSON key file... }
+'''
+```
+
+The key file is a password: never commit it or share it. To run the form locally, put the same text in
+`.streamlit/secrets.toml` (ignored by git).
+
 ## Project layout
 
 ```
@@ -69,6 +91,7 @@ solar/geocode.py  city name -> latitude, longitude, timezone
 solar/data.py     NASA POWER + Open-Meteo downloads (saved to cache/)
 solar/model.py    training, honest check, saved models (models/)
 solar/energy.py   kWh, likely range, savings, best hours
+solar/feedback.py saves feedback to a Google Sheet
 ```
 
 ## Limits

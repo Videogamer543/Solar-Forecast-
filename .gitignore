@@ -6,3 +6,5 @@ cache/
 models/
 .streamlit/secrets.toml
 .claude/
+# Google service account keys
+*service*account*.json
